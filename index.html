@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portaria - Controle de Encomendas</title>
+    <!-- Tailwind CSS para um design moderno -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Biblioteca do Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- BIBLIOTECA DE SEGURANÇA: Criptografia SHA-256 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+</head>
+
+<body class="bg-gray-100 min-h-screen font-sans relative">
+
+    <script>
+        // CONFIGURAÇÃO DO SUPABASE
+        const SUPABASE_URL = "https://ewyuvuajmgmxfttdtdac.supabase.co";
+        const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV3eXV2dWFqbWdteGZ0dGR0ZGFjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQwODQzNTMsImV4cCI6MjA5OTY2MDM1M30._CJpLLwLkVSTjW-zPHHbjwnSqPjZ2JQSOb5Zy5prGbw";
+
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        let vigilanteLogado = null;
+        let encomendaParaBaixaId = null;
+        let encomendaParaExcluirId = null;
+
+        function gerarHashSenha(senha) {
+            return CryptoJS.SHA256(senha).toString();
+        }
+    </script>
+
+    <!-- TELA PRINCIPAL DE LOGIN -->
+    <div id="tela-login" class="flex items-center justify-center min-h-screen">
+        <div class="bg-white p-8 rounded-lg shadow-md w-full max-w-md">
+            <h2 class="text-2xl font-bold text-center text-gray-800 mb-6 font-mono">🔑 Acesso Portaria</h2>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-gray-700 font-semibold mb-1">Nome do Vigilante</label>
+                    <input type="text" id="login-nome" placeholder="Ex: Portaria Principal"
+                        class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-gray-700 font-semibold mb-1">Senha de Acesso</label>
+                    <input type="password" id="login-senha" placeholder="Sua senha"
+                        class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <button onclick="fazerLogin()"
+                    class="w-full bg-blue-600 text-white font-bold py-2 rounded-lg hover:bg-blue-700 transition">Entrar
+                    no Sistema</button>
+                <p id="erro-login" class="text-red-500 text-sm text-center hidden">Nome ou senha incorretos!</p>
+
+                <div class="border-t pt-4 text-center">
+                    <button type="button" onclick="abrirModalAcessoAdmin()"
+                        class="text-sm text-gray-500 hover:text-blue-600 font-medium transition">
+                        ⚙️ Gerenciar Usuários (Admin)
+                    </button>
+                </div>
+                <div class="mt-4 text-center">
+                    <button onclick="abrirModalAcessoMorador()"
+                        class="text-sm text-teal-600 hover:underline font-medium">
+                        🏠 Acesso Moradores (Consultar Encomendas)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ACESSO GERENCIADOR (SENHA ADMIN) -->
+    <div id="modal-acesso-admin"
+        class="fixed inset-0 bg-black/50 backdrop-blur-sm hidden flex items-center justify-center z-50 p-4">
+        <div class="bg-white w-full max-w-sm rounded-xl shadow-xl p-5 space-y-4">
+            <h3 class="text-lg font-bold text-gray-800">🛡️ Área Restrita Admin</h3>
+            <p class="text-sm text-gray-600">Insira a senha do administrador principal.</p>
+            <input type="password" id="senha-acesso-gerenciador" placeholder="Senha Master"
+                class="w-full px-3 py-2 border rounded-lg text-center font-bold tracking-widest focus:ring-2 focus:ring-blue-500">
+            <p id="erro-acesso-gerenciador" class="text-red-500 text-xs font-bold text-center hidden">Senha incorreta!
+            </p>
+            <div class="flex justify-end space-x-3">
+                <button onclick="fecharModalAcessoAdmin()"
+                    class="px-4 py-2 bg-gray-200 rounded text-sm">Cancelar</button>
+                <button onclick="confirmarAcessoGerenciador()"
+                    class="px-5 py-2 bg-slate-800 text-white font-bold rounded text-sm">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL GERENCIADOR DE USUÁRIOS -->
+    <div id="modal-gerenciador-usuarios"
+        class="fixed inset-0 bg-black/50 backdrop-blur-sm hidden flex items-center justify-center z-50 p-4">
+        <div class="bg-white w-full max-w-lg rounded-xl shadow-xl overflow-hidden">
+            <div class="bg-blue-600 text-white p-4 flex justify-between items-center">
+                <h3 class="text-lg font-bold">👤 Gerenciar Vigilantes</h3>
+                <button onclick="fecharModalGerenciador()" class="font-bold text-xl">×</button>
+            </div>
+            <div class="p-5 space-y-6">
+                <div class="bg-gray-50 p-4 rounded-lg border">
+                    <h4 class="font-bold text-gray-700 mb-3 text-sm">➕ Adicionar Novo Vigilante</h4>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input type="text" id="novo-vigilante-nome" placeholder="Nome de Usuário"
+                            class="w-full px-3 py-1.5 border rounded text-sm">
+                        <input type="password" id="novo-vigilante-senha" placeholder="Senha"
+                            class="w-full px-3 py-1.5 border rounded text-sm">
+                    </div>
+                    <button onclick="salvarNovoVigilante()"
+                        class="w-full mt-3 bg-emerald-600 text-white font-bold py-2 rounded text-sm hover:bg-emerald-700 transition">Cadastrar</button>
+                </div>
+
+                <div>
+                    <h4 class="font-bold text-gray-700 mb-3 text-sm">👥 Colaboradores Ativos</h4>
+                    <div class="max-h-48 overflow-y-auto border rounded bg-white">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-gray-100 text-xs text-gray-600 uppercase">
+                                <tr>
+                                    <th class="p-2">Nome</th>
+                                    <th class="p-2 text-center">Senha</th>
+                                    <th class="p-2 text-right">Ação</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabela-usuarios-admin" class="divide-y text-gray-700"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="p-4 bg-gray-50 border-t flex justify-end">
+                <button onclick="fecharModalGerenciador()"
+                    class="px-4 py-2 bg-gray-300 rounded text-sm font-bold">Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Acesso / Cadastro do Morador -->
+    <div id="modal-acesso-morador"
+        class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-xl shadow-lg w-96">
+
+            <!-- Abas -->
+            <div class="flex border-b mb-4">
+                <button onclick="alternarAbaMorador('login')" id="aba-login-btn"
+                    class="flex-1 pb-2 font-bold text-teal-600 border-b-2 border-teal-600">Entrar</button>
+                <button onclick="alternarAbaMorador('cadastro')" id="aba-cadastro-btn"
+                    class="flex-1 pb-2 font-semibold text-gray-400">Criar Conta</button>
+            </div>
+
+            <!-- FORMULÁRIO DE LOGIN -->
+            <div id="form-login-morador">
+                <h3 class="text-md font-bold text-gray-800 mb-3">Entrar como Morador</h3>
+                <input type="text" id="login-ap-bloco" placeholder="Ex: 1111 B"
+                    class="w-full px-3 py-2 border rounded-lg text-sm mb-3">
+                <input type="password" id="login-senha" placeholder="Sua senha"
+                    class="w-full px-3 py-2 border rounded-lg text-sm mb-4">
+                <button onclick="fazerLoginMorador()"
+                    class="w-full py-2 bg-teal-600 text-white rounded-lg text-sm font-semibold">Entrar</button>
+            </div>
+
+            <!-- FORMULÁRIO DE CADASTRO -->
+            <div id="form-cadastro-morador" class="hidden">
+                <h3 class="text-md font-bold text-gray-800 mb-3">Cadastro de Morador</h3>
+                <input type="text" id="cad-nome" placeholder="Nome do morador"
+                    class="w-full px-3 py-2 border rounded-lg text-sm mb-3">
+                <input type="text" id="cad-bloco" placeholder="Bloco (Ex: C)"
+                    class="w-full px-3 py-2 border rounded-lg text-sm mb-3">
+                <input type="text" id="cad-ap" placeholder="Apartamento (Ex: 1410)"
+                    class="w-full px-3 py-2 border rounded-lg text-sm mb-3">
+                <input type="password" id="cad-senha" placeholder="Crie uma senha"
+                    class="w-full px-3 py-2 border rounded-lg text-sm mb-4">
+                <button onclick="fazerCadastroMorador()"
+                    class="w-full py-2 bg-teal-600 text-white rounded-lg text-sm font-semibold">Cadastrar</button>
+            </div>
+
+            <div class="mt-4 text-right">
+                <button onclick="fecharModalAcessoMorador()"
+                    class="text-xs text-gray-500 hover:underline">Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PAINEL PRINCIPAL -->
+    <div id="painel-principal" class="hidden">
+        <header class="bg-blue-600 text-white p-4 shadow-md flex justify-between items-center">
+            <h1 class="text-lg font-bold">📦 Sistema de Encomendas - Edvard Carmilo III V1.0 15 Julho 2026</h1>
+            <div class="flex items-center space-x-4">
+                <div class="text-xs text-blue-200 mt-1">Desenvolvedor: Juan Anaya</div>
+                <span id="nome-usuario-barra" class="font-semibold bg-blue-700 px-3 py-1 rounded">Vigilante: ...</span>
+                <button onclick="deslogar()"
+                    class="text-sm bg-red-500 hover:bg-red-600 px-3 py-1 rounded transition">Sair</button>
+            </div>
+        </header>
+
+        <div class="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- COLUNA 1: REGISTRAR ENTRADA -->
+            <div class="bg-white p-6 rounded-lg shadow-md h-fit border border-gray-200">
+                <h2 class="text-2xl font-bold text-slate-800 mb-6 border-b pb-3">Registrar Entrada</h2>
+                <div class="space-y-5">
+                    <div>
+                        <label class="block text-slate-800 font-bold mb-1 text-sm">Apartamento / Bloco:</label>
+                        <input type="text" id="enc-ap-bloco" placeholder="Ex: 1408 B"
+                            class="w-full px-3 py-2.5 border rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-slate-800 font-bold mb-1 text-sm">Destinatário (Proprietário):</label>
+                        <input type="text" id="enc-destinatario" placeholder="Nome do morador"
+                            class="w-full px-3 py-2.5 border rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-slate-800 font-bold mb-1 text-sm">Tipo de Encomenda:</label>
+                        <select id="enc-tipo"
+                            class="w-full px-3 py-2.5 border rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <option value="">Selecione o tipo...</option>
+                            <option value="Pacote">Pacote</option>
+                            <option value="Caixa">Caixa</option>
+                            <option value="Farmacia">Farmacia</option>
+                            <option value="Envelope">Envelope / Carta</option>
+                            <option value="Sacola">Sacola / Delivery</option>
+                            <option value="Outros">Outros</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-slate-800 font-bold mb-1 text-sm">Vigilante (Recebimento):</label>
+                        <input type="text" id="enc-vigilante-recebe" disabled
+                            class="w-full px-3 py-2.5 border bg-gray-50 rounded-lg text-gray-500 focus:outline-none">
+                    </div>
+                    <button onclick="salvarEncomenda()"
+                        class="w-full bg-[#14b8a6] hover:bg-[#0d9488] text-white font-bold py-3 rounded-lg text-lg transition tracking-wide shadow-sm">Registrar
+                        Entrada</button>
+                </div>
+            </div>
+
+            <!-- COLUNA 2 e 3: TABELAS -->
+            <div class="lg:col-span-2 space-y-6">
+
+                <!-- Aguardando Retirada -->
+                <div class="bg-white p-6 rounded-lg shadow-md">
+                    <div class="border-b pb-4 mb-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <h2 class="text-xl font-bold text-gray-800 flex items-center">
+                            <span>⏳ Aguardando Retirada (Pelo Morador)</span>
+                            <span id="contador-pendentes"
+                                class="bg-yellow-500 text-white text-sm px-2.5 py-0.5 rounded-full ml-2">0</span>
+                        </h2>
+                        <div class="relative w-full md:w-64">
+                            <input type="text" id="busca-encomenda" oninput="filtrarEncomendas()"
+                                placeholder="🔍 Consultar Encomenda Recebidas..."
+                                class="w-full px-3 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-gray-100 text-gray-700 text-xs uppercase">
+                                    <th class="p-3">(Ap/Bloco)</th>
+                                    <th class="p-3">Morador</th>
+                                    <th class="p-3">Tipo / Descrição</th>
+                                    <th class="p-3">Recebido por / Data</th>
+                                    <th class="p-3 text-center">Código</th>
+                                    <th class="p-3 text-right">Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lista-pendentes" class="text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- AREA DE ENCOMENDAS ENTREGADAS  -->
+                <div class="bg-white p-6 rounded-lg shadow-md opacity-90">
+                    <div class="flex flex-col sm:flex-row justify-between items-center border-b pb-4 mb-4 gap-4">
+                        <div class="flex flex-col w-full gap-4">
+                            <div class="w-full">
+                                <h2 class="text-xl font-bold text-gray-700 mb-3">✅ Encomendas Entregadas </h2>
+                                <div class="flex gap-2">
+                                    <button onclick="zerarHistoricoEntregas()"
+                                        class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-3 rounded text-sm transition">
+                                        Zerar
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="w-full border-t pt-4">
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left text-xs border-collapse">
+                                        <thead>
+                                            <tr class="bg-gray-50 text-gray-500 uppercase">
+                                                <th class="p-2">(Ap/Bloco)</th>
+                                                <th class="p-2">Morador</th>
+                                                <th class="p-2">Tipo</th>
+                                                <th class="p-2">Entregue por / Data</th>
+                                                <th class="p-2">Retirado por</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="lista-entregues" class="text-sm"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- MODAL DAR BAIXA -->
+                <div id="modal-baixa"
+                    class="fixed inset-0 bg-black/50 backdrop-blur-sm hidden flex items-center justify-center z-50 p-4">
+                    <div class="bg-white w-full max-w-md rounded-xl shadow-xl p-4 space-y-3">
+                        <h3 class="text-base font-bold text-gray-800">📋 Confirmar Retirada</h3>
+
+                        <!-- Quem retirou -->
+                        <div>
+                            <label class="block text-slate-700 text-xs font-semibold mb-1">Quem retirou?</label>
+                            <input type="text" id="retirado-por" autocomplete="off"
+                                class="w-full px-3 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500">
+                        </div>
+
+                        <!-- Parentesco -->
+                        <div>
+                            <label class="block text-slate-700 text-xs font-semibold mb-1">Parentesco:</label>
+                            <select id="retirado-parentesco" class="w-full px-3 py-1.5 border rounded-lg text-sm">
+                                <option value="Próprio Morador">O próprio dono / Morador</option>
+                                <option value="Filho">Filho</option>
+                                <option value="Filha">Filha</option>
+                                <option value="Cônjuge">Cônjuge</option>
+                                <option value="Mãe">Mãe</option>
+                            </select>
+                        </div>
+
+                        <!-- Vigilante que está entregando -->
+                        <div>
+                            <label class="block text-slate-700 text-xs font-semibold mb-1">Vigilante (Entrega):</label>
+                            <select id="select-vigilante-baixa"
+                                class="w-full px-3 py-1.5 border rounded-lg text-sm bg-white">
+                                <option value="">Selecione o vigilante...</option>
+                            </select>
+                        </div>
+
+                        <!-- Data/Hora (caso tenha no seu modal) -->
+                        <div>
+                            <label class="block text-slate-700 text-xs font-semibold mb-1">Data/Hora:</label>
+                            <input type="datetime-local" id="retirado-data-hora"
+                                class="w-full px-3 py-1.5 border rounded-lg text-sm">
+                        </div>
+
+                        <!-- Botões de Ação -->
+                        <div class="flex justify-end space-x-2 pt-2">
+                            <button type="button" onclick="fecharModalBaixa()"
+                                class="px-4 py-2 bg-gray-200 text-gray-700 text-sm font-semibold rounded-lg hover:bg-gray-300">
+                                Cancelar
+                            </button>
+                            <button type="button" onclick="salvarBaixaEncomenda()"
+                                class="px-4 py-2 bg-teal-600 text-white text-sm font-semibold rounded-lg hover:bg-teal-700">
+                                Confirmar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <!-- MODAL EXCLUIR -->
+                <div id="modal-excluir"
+                    class="fixed inset-0 bg-black/50 backdrop-blur-sm hidden flex items-center justify-center z-50 p-4">
+                    <div class="bg-white w-full max-w-sm rounded-xl shadow-xl p-5 space-y-4">
+                        <h3 class="text-lg font-bold text-red-600">⚠️ Excluir Registro</h3>
+                        <p class="text-sm text-gray-600">Insira a senha do Admin para confirmar a exclusão
+                            segura:</p>
+                        <input type="password" id="senha-admin-excluir" placeholder="Senha do Admin"
+                            class="w-full px-3 py-2 border rounded-lg text-center font-bold tracking-widest focus:ring-2 focus:ring-red-500">
+                        <p id="erro-senha-admin" class="text-red-500 text-xs font-bold text-center hidden">
+                            Acesso
+                            negado!</p>
+                        <div class="flex justify-end space-x-3">
+                            <button onclick="fecharModalExcluir()"
+                                class="px-4 py-2 bg-gray-200 rounded text-sm">Cancelar</button>
+                            <button onclick="confirmarExclusaoComSenha()"
+                                class="px-5 py-2 bg-red-600 text-white font-bold rounded text-sm">Excluir</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- MODAL ABRE JANELA PARA COLOCAR SENHA ADMIN PARA ZERAR ENCOMENDAS ENTREGADAS -->
+                <div id="modal-senha"
+                    class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50">
+                    <div class="bg-white p-6 rounded shadow-lg w-96">
+                        <h2 class="text-lg font-bold mb-4">Ação restrita!</h2>
+                        <p class="mb-2 text-sm text-gray-600">Digite a senha do Administrador:</p>
+
+                        <!-- O type="password" é o que faz a senha virar pontinhos -->
+                        <input type="password" id="input-senha-admin" class="border p-2 w-full mb-4 rounded"
+                            placeholder="******">
+
+                        <div class="flex justify-end gap-2">
+                            <button onclick="fecharModal()"
+                                class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400">Cancelar</button>
+                            <button onclick="validarSenhaModal()"
+                                class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">OK</button>
+
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        let encomendasCarregadas = [];
+
+        async function fazerLogin() {
+            const nome = document.getElementById('login-nome').value;
+            const senha = document.getElementById('login-senha').value;
+            const senhaHash = gerarHashSenha(senha);
+
+            try {
+                const response = await fetch(`${SUPABASE_URL}/rest/v1/vigilantes?nome=eq.${encodeURIComponent(nome)}&senha_acesso=eq.${encodeURIComponent(senhaHash)}`, {
+                    method: 'GET',
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`,
+                        'Accept': 'application/json'
+                    }
+                });
+
+                if (!response.ok) throw new Error("Erro na rede.");
+
+                const data = await response.json();
+
+                if (data && data.length > 0) {
+                    vigilanteLogado = data[0];
+                    localStorage.setItem('vigilanteLogadoId', vigilanteLogado.id);
+
+                    document.getElementById('tela-login').classList.add('hidden');
+                    document.getElementById('painel-principal').classList.remove('hidden');
+                    document.getElementById('nome-usuario-barra').innerText = `Vigilante: ${vigilanteLogado.nome}`;
+                    document.getElementById('enc-vigilante-recebe').value = vigilanteLogado.nome;
+                    carregarEncomendas();
+                } else {
+                    document.getElementById('erro-login').classList.remove('hidden');
+                }
+            } catch (error) {
+                console.error(error);
+                alert("Erro de conexão!");
+            }
+        }
+
+        function deslogar() {
+            vigilanteLogado = null;
+            localStorage.removeItem('vigilanteLogado');
+            document.getElementById('tela-login').classList.remove('hidden');
+            document.getElementById('painel-principal').classList.add('hidden');
+            document.getElementById('login-nome').value = '';
+            document.getElementById('login-senha').value = '';
+            document.getElementById('erro-login').classList.add('hidden');
+        }
+
+        async function salvarEncomenda() {
+            const apBlocoInput = document.getElementById('enc-ap-bloco').value;
+            const destinatarioInput = document.getElementById('enc-destinatario').value;
+            const tipoInput = document.getElementById('enc-tipo').value;
+
+            if (!apBlocoInput || !destinatarioInput || !tipoInput) {
+                alert("Preencha todos os campos!");
+                return;
+            }
+
+            if (!vigilanteLogado) {
+                const dadoSalvo = localStorage.getItem('vigilanteLogado');
+                vigilanteLogado = dadoSalvo ? JSON.parse(dadoSalvo) : null;
+            }
+
+            if (!vigilanteLogado) {
+                alert("Sessão expirada. Faça login novamente.");
+                deslogar();
+                return;
+            }
+
+            const codigo = Math.floor(1000 + Math.random() * 9000).toString();
+
+            try {
+                let apto = apBlocoInput.replace(/\D/g, "") || "0";
+                let matchBloco = apBlocoInput.match(/[a-zA-Z]$/);
+                let bloco = matchBloco ? matchBloco[0].toUpperCase() : "A";
+
+                const { data: moradoresExistentes } = await supabaseClient
+                    .from('moradores')
+                    .select('id')
+                    .ilike('nome', `%${destinatarioInput}%`)
+                    .limit(1);
+
+                let moradorId;
+
+                if (moradoresExistentes && moradoresExistentes.length > 0) {
+                    moradorId = moradoresExistentes[0].id;
+                    await supabaseClient
+                        .from('moradores')
+                        .update({ apartamento: apto, bloco: bloco })
+                        .eq('id', moradorId);
+                } else {
+                    const { data: novoMorador, error: erroMorador } = await supabaseClient
+                        .from('moradores')
+                        .insert([{ nome: destinatarioInput, apartamento: apto, bloco: bloco }])
+                        .select();
+
+                    if (erroMorador) throw erroMorador;
+                    moradorId = novoMorador[0].id;
+                }
+
+                const { error: erroEncomenda } = await supabaseClient
+                    .from('encomendas')
+                    .insert([{
+                        descricao: tipoInput,
+                        morador_id: moradorId,
+                        vigilante_recebeu_id: vigilanteLogado.id,
+                        status: 'Pendente',
+                        codigo_retirada: codigo
+                    }]);
+
+                if (erroEncomenda) throw erroEncomenda;
+
+                document.getElementById('enc-ap-bloco').value = '';
+                document.getElementById('enc-destinatario').value = '';
+                document.getElementById('enc-tipo').value = '';
+
+                alert(`Encomenda registrada! Código: ${codigo}`);
+                carregarEncomendas();
+
+            } catch (err) {
+                alert("Erro ao salvar: " + err.message);
+            }
+        }
+        async function carregarEncomendas() {
+            try {
+                // 1. Carrega pendentes
+                const { data: pendentes, error: ep } = await supabaseClient
+                    .from('encomendas')
+                    .select('*')
+                    .eq('status', 'Pendente')
+                    .order('data_recebimento', { ascending: false });
+
+                if (ep) {
+                    console.error("Erro ao carregar pendentes:", ep.message);
+                } else {
+                    encomendasCarregadas = [];
+                    if (pendentes && pendentes.length > 0) {
+                        for (let enc of pendentes) {
+                            const { data: morador } = await supabaseClient
+                                .from('moradores')
+                                .select('nome, apartamento, bloco')
+                                .eq('id', enc.morador_id)
+                                .maybeSingle();
+
+                            const { data: vigilante } = await supabaseClient
+                                .from('vigilantes')
+                                .select('nome')
+                                .eq('id', enc.vigilante_recebeu_id)
+                                .maybeSingle();
+
+                            enc.moradores = morador || { nome: 'Desconhecido', apartamento: '0', bloco: 'A' };
+                            enc.vigilantes = vigilante || { nome: 'N/A' };
+                            encomendasCarregadas.push(enc);
+                        }
+                    }
+                    renderizarPendentes(encomendasCarregadas);
+                }
+
+                // 2. Carrega entregues
+                const { data: entregues, error: ee } = await supabaseClient
+                    .from('encomendas')
+                    .select('*')
+                    .eq('status', 'Entregue')
+                    .order('data_entrega', { ascending: false })
+                    .limit(10);
+
+                const tbodyEntregues = document.getElementById('lista-entregues');
+                if (!tbodyEntregues) return;
+                tbodyEntregues.innerHTML = '';
+
+                // Pega o vigilante logado atual para usar caso o registro antigo não tenha ID
+                const dadoSalvo = localStorage.getItem('vigilanteLogado');
+                const vigilanteSessao = dadoSalvo ? JSON.parse(dadoSalvo) : null;
+                const nomeUsuarioLogado = vigilanteSessao ? vigilanteSessao.nome : "Admin";
+
+                if (entregues && entregues.length > 0) {
+                    for (let enc of entregues) {
+                        const { data: morador } = await supabaseClient
+                            .from('moradores')
+                            .select('nome, apartamento, bloco')
+                            .eq('id', enc.morador_id)
+                            .maybeSingle();
+
+                        let nomeVigilante = "Não informado";
+
+                        if (enc.vigilante_entregou_id) {
+                            const { data: vigEntrega } = await supabaseClient
+                                .from('vigilantes')
+                                .select('nome')
+                                .eq('id', enc.vigilante_entregou_id)
+                                .maybeSingle();
+
+                            if (vigEntrega && vigEntrega.nome) {
+                                nomeVigilante = vigEntrega.nome;
+                            }
+                        }
+
+                        const nomeMorador = morador ? morador.nome : "Desconhecido";
+                        const local = `Ap ${morador?.apartamento || '0'} Bloco ${morador?.bloco || 'A'}`;
+
+                        const dataDisplay = enc.data_entrega || enc.data_retirada;
+                        const dataFormatada = dataDisplay ? new Date(dataDisplay).toLocaleDateString('pt-BR') : "--/--/----";
+
+                        tbodyEntregues.innerHTML += `
+    <tr class="border-b text-gray-500 hover:bg-gray-50">
+        <td class="p-2 font-semibold text-teal-600">${local}</td>
+        <td class="p-2 font-medium text-gray-700">${nomeMorador}</td>
+        <td class="p-2 text-gray-600">${(enc.descricao ? enc.descricao.split('-')[0] : 'Sem descrição')}</td>
+        <td class="p-2 text-[11px] font-bold text-emerald-600">
+            Entregue por ${nomeVigilante} em ${dataFormatada}
+        </td>
+        <td class="p-2 text-[11px] font-medium text-gray-600">
+            Retirado por: ${enc.retirado_por || 'N/A'}
+            <br>
+            <span class="text-[10px] text-gray-400">Parentesco: ${enc.parentesco || 'N/A'}</span>
+        </td>
+    </tr>
+`;
+                    }
+                } else {
+                    tbodyEntregues.innerHTML = `<tr><td colspan="5" class="p-2 text-center text-gray-400">Nenhuma entrega realizada.</td></tr>`;
+                }
+            } catch (err) {
+                console.error("Erro geral ao carregar encomendas:", err.message);
+            }
+        }
+        // 1. Esta função agora apenas ABRE a janelinha nova
+        function zerarHistoricoEntregas() {
+            document.getElementById('input-senha-admin').value = ''; // Limpa o campo
+            document.getElementById('modal-senha').classList.remove('hidden'); // Mostra a janela
+        }
+
+        // 2. Função para FECHAR a janelinha se clicar em Cancelar
+        function fecharModal() {
+            document.getElementById('modal-senha').classList.add('hidden');
+        }
+
+        // 3. Função que VERIFICA A SENHA e faz a exclusão
+        async function validarSenhaModal() {
+            const senhaInput = document.getElementById('input-senha-admin').value;
+
+            if (!senhaInput) {
+                alert("Por favor, digite a senha.");
+                return;
+            }
+
+            try {
+                const { data, error } = await supabaseClient
+                    .rpc('verificar_senha_admin', { senha_input: senhaInput });
+
+                if (error || data !== true) {
+                    alert("Senha incorreta!");
+                    return;
+                }
+
+                fecharModal();
+
+                // Zera apenas os registros que já constam como entregues, preservando as Pendentes
+                const { error: errorUpdate } = await supabaseClient
+                    .from('encomendas')
+                    .update({ status: 'arquivado' })
+                    .eq('status', 'Entregue');
+
+                if (errorUpdate) throw errorUpdate;
+
+                alert("Histórico de entregas zerado com sucesso!");
+                carregarEncomendas();
+            } catch (err) {
+                alert("Erro: " + err.message);
+            }
+        }
+        function filtrarEncomendas() {
+            const input = document.getElementById('busca-encomenda');
+            const filtro = input.value.toLowerCase().trim();
+            const lista = document.getElementById('lista-pendentes');
+            const linhas = lista.getElementsByTagName('tr');
+
+            if (filtro === "") {
+                for (let i = 0; i < linhas.length; i++) { linhas[i].style.display = ""; }
+                return;
+            }
+
+            const partesFiltro = filtro.split(/\s+/);
+
+            for (let i = 0; i < linhas.length; i++) {
+                const textoLocal = linhas[i].getElementsByTagName('td')[0].innerText.toLowerCase();
+                const textoLimpo = textoLocal.replace('ap', '').replace('bloco', '').trim();
+                const partesLinha = textoLimpo.split(/\s+/);
+
+                const atende = partesFiltro.every(parteFiltro =>
+                    partesLinha.some(parteLinha => parteLinha === parteFiltro)
+                );
+
+                linhas[i].style.display = atende ? "" : "none";
+            }
+        }
+
+        function renderizarPendentes(lista) {
+            const tbodyPendentes = document.getElementById('lista-pendentes');
+            tbodyPendentes.innerHTML = '';
+            document.getElementById('contador-pendentes').innerText = lista.length;
+
+            lista.forEach(enc => {
+                const dataRecebido = new Date(enc.data_recebimento).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                const local = `Ap ${enc.moradores?.apartamento || '0'} Bloco ${enc.moradores?.bloco || 'A'}`;
+
+                tbodyPendentes.innerHTML += `
+                    <tr class="border-b hover:bg-gray-50 text-gray-700">
+                        <td class="p-3 font-semibold text-teal-600">${local}</td>
+                        <td class="p-3 font-medium">${enc.moradores?.nome || 'Desconhecido'}</td>
+                        <td class="p-3 text-gray-600">${enc.descricao}</td>
+                        <td class="p-3 text-xs text-gray-500">
+                            ${enc.vigilantes?.nome || 'N/A'} - ${dataRecebido}
+                        </td>
+                        <td class="p-3 font-semibold text-gray-700">
+                            ${enc.codigo_retirada || '---'}
+                        </td>
+                        <td class="p-3 text-xs text-gray-500">
+                            Pendente
+                        </td>
+                  <td class="p-3 text-right">
+            <div class="flex items-center justify-end space-x-2">
+                <button onclick="abrirModalBaixa(${enc.id})" class="bg-[#14b8a6] text-white px-3 py-1 rounded">Baixa</button>
+                <button onclick="abrirModalExcluir(${enc.id})" class="bg-red-100 p-2 rounded hover:bg-red-200 transition-colors">
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-red-600">
+        <polyline points="3 6 5 6 21 6"></polyline>
+        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+    </svg>
+</button>
+            </div>
+        </td>
+    </tr>
+`;
+            });
+        }
+
+        // 4. DAR BAIXA
+        async function abrirModalBaixa(id) {
+            encomendaParaBaixaId = id;
+
+            // Limpa o campo "Quem retirou?" ao abrir
+            const inputRetirado = document.getElementById('retirado-por');
+            if (inputRetirado) {
+                inputRetirado.value = '';
+            }
+
+            // Atualiza o campo Data/Hora para o momento atual exato (agora)
+            const inputDataHora = document.getElementById('retirado-data-hora');
+            if (inputDataHora) {
+                const agora = new Date();
+                // Formata para o padrão aceito pelo input datetime-local (YYYY-MM-DDTHH:mm)
+                const ano = agora.getFullYear();
+                const mes = String(agora.getMonth() + 1).padStart(2, '0');
+                const dia = String(agora.getDate()).padStart(2, '0');
+                const hora = String(agora.getHours()).padStart(2, '0');
+                const minuto = String(agora.getMinutes()).padStart(2, '0');
+
+                inputDataHora.value = `${ano}-${mes}-${dia}T${hora}:${minuto}`;
+            }
+
+            // Limpa e preenche o select de vigilantes ao abrir o modal
+            const selectVig = document.getElementById('select-vigilante-baixa');
+            if (selectVig) {
+                selectVig.innerHTML = '<option value="">Carregando...</option>';
+                try {
+                    const { data: vigs, error } = await supabaseClient
+                        .from('vigilantes')
+                        .select('id, nome')
+                        .order('nome', { ascending: true });
+
+                    if (!error && vigs) {
+                        selectVig.innerHTML = '<option value="">Selecione o vigilante...</option>';
+                        vigs.forEach(v => {
+                            selectVig.innerHTML += `<option value="${v.id}">${v.nome}</option>`;
+                        });
+
+                        // Se houver um vigilante logado na sessão, seleciona ele automaticamente
+                        const dadoSalvo = localStorage.getItem('vigilanteLogado');
+                        if (dadoSalvo) {
+                            const vigLogado = JSON.parse(dadoSalvo);
+                            selectVig.value = vigLogado.id;
+                        }
+                    }
+                } catch (e) {
+                    console.error("Erro ao carregar vigilantes:", e);
+                }
+            }
+
+            // Exibe o modal
+            const modal = document.getElementById('modal-baixa');
+            if (modal) modal.classList.remove('hidden');
+        }
+
+        // FUNÇÃO DE FECHAR O MODAL (Precisa estar fora e global para o botão funcionar)
+        function fecharModalBaixa() {
+            const modal = document.getElementById('modal-baixa');
+            if (modal) modal.classList.add('hidden');
+
+            // Limpa os campos ao fechar também
+            const inputRetirado = document.getElementById('retirado-por');
+            if (inputRetirado) inputRetirado.value = '';
+        }
+
+        async function salvarBaixaEncomenda() {
+            const valorDigitado = document.getElementById('retirado-por').value;
+            const parentescoSelecionado = document.getElementById('retirado-parentesco').value;
+            const vigilanteSelecionadoId = document.getElementById('select-vigilante-baixa').value;
+
+            if (!vigilanteSelecionadoId) {
+                alert("Por favor, selecione o vigilante que está realizando a entrega.");
+                return;
+            }
+
+            const dataInput = document.getElementById('retirado-data-hora').value;
+            const dataParaSalvar = dataInput ? new Date(dataInput).toISOString() : new Date().toISOString();
+
+            try {
+                const { error } = await supabaseClient
+                    .from('encomendas')
+                    .update({
+                        status: 'Entregue',
+                        data_entrega: dataParaSalvar,
+                        retirado_por: valorDigitado,
+                        parentesco: parentescoSelecionado,
+                        vigilante_entregou_id: vigilanteSelecionadoId // Salva o ID escolhido no select
+                    })
+                    .eq('id', encomendaParaBaixaId);
+
+                if (error) throw error;
+
+                alert("Baixa realizada com sucesso!");
+
+                // Fecha o modal
+                const modal = document.getElementById('modal-baixa');
+                if (modal) modal.classList.add('hidden');
+
+                carregarEncomendas();
+            } catch (err) {
+                console.error("Erro ao salvar:", err);
+                alert("Erro ao realizar baixa: " + err.message);
+            }
+        }
+
+        async function carregarEncomendas() {
+            try {
+                // 1. Carrega pendentes
+                const { data: pendentes, error: ep } = await supabaseClient
+                    .from('encomendas')
+                    .select('*')
+                    .eq('status', 'Pendente')
+                    .order('data_recebimento', { ascending: false });
+
+                if (ep) {
+                    console.error("Erro ao carregar pendentes:", ep.message);
+                } else {
+                    encomendasCarregadas = [];
+                    if (pendentes && pendentes.length > 0) {
+                        for (let enc of pendentes) {
+                            const { data: morador } = await supabaseClient
+                                .from('moradores')
+                                .select('nome, apartamento, bloco')
+                                .eq('id', enc.morador_id)
+                                .maybeSingle();
+
+                            const { data: vigilante } = await supabaseClient
+                                .from('vigilantes')
+                                .select('nome')
+                                .eq('id', enc.vigilante_recebeu_id)
+                                .maybeSingle();
+
+                            enc.moradores = morador || { nome: 'Desconhecido', apartamento: '0', bloco: 'A' };
+                            enc.vigilantes = vigilante || { nome: 'N/A' };
+                            encomendasCarregadas.push(enc);
+                        }
+                    }
+                    renderizarPendentes(encomendasCarregadas);
+                }
+
+                // 2. Carrega entregues procurando exatamente pelo status 'Entregue'
+                const { data: entregues, error: ee } = await supabaseClient
+                    .from('encomendas')
+                    .select('*')
+                    .eq('status', 'Entregue')
+                    .order('data_entrega', { ascending: false })
+                    .limit(10);
+
+                const tbodyEntregues = document.getElementById('lista-entregues');
+                if (!tbodyEntregues) return;
+                tbodyEntregues.innerHTML = '';
+
+                if (entregues && entregues.length > 0) {
+                    for (let enc of entregues) {
+                        const { data: morador } = await supabaseClient
+                            .from('moradores')
+                            .select('nome, apartamento, bloco')
+                            .eq('id', enc.morador_id)
+                            .maybeSingle();
+
+                        let nomeVigilante = "Admin";
+                        if (enc.vigilante_entregou_id) {
+                            const { data: vigEntrega } = await supabaseClient
+                                .from('vigilantes')
+                                .select('nome')
+                                .eq('id', enc.vigilante_entregou_id)
+                                .maybeSingle();
+                            if (vigEntrega && vigEntrega.nome) {
+                                nomeVigilante = vigEntrega.nome;
+                            }
+                        }
+                        const nomeMorador = morador ? morador.nome : "Desconhecido";
+                        const local = `Ap ${morador?.apartamento || '0'} Bloco ${morador?.bloco || 'A'}`;
+
+                        const dataDisplay = enc.data_entrega || enc.data_retirada;
+                        const dataFormatada = dataDisplay
+                            ? new Date(dataDisplay).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+                            : "--/-- --:--";
+
+                        tbodyEntregues.innerHTML += `
+            <tr class="border-b text-gray-500 hover:bg-gray-50">
+                <td class="p-2 font-semibold text-teal-600">${local}</td>
+                <td class="p-2 font-medium text-gray-700">${nomeMorador}</td>
+                <td class="p-2 text-gray-600">${(enc.descricao ? enc.descricao.split('-')[0] : 'Sem descrição')}</td>
+                <td class="p-2 text-[11px] font-bold text-emerald-600">
+             ${nomeVigilante}
+            <br>
+            <span class="text-[10px] font-normal text-gray-400">Em: ${dataFormatada}</span>
+        </td>
+                <td class="p-2 text-[11px] font-medium text-gray-600">
+                    Retirado por: ${enc.retirado_por || 'N/A'}
+                    <br>
+                    <span class="text-[10px] text-gray-400">Parentesco: ${enc.parentesco || 'N/A'}</span>
+                </td>
+            </tr>
+        `;
+                    }
+                } else {
+                    tbodyEntregues.innerHTML = `<tr><td colspan="5" class="p-2 text-center text-gray-400">Nenhuma entrega realizada.</td></tr>`;
+                }
+            } catch (err) {
+                console.error("Erro geral ao carregar encomendas:", err.message);
+            }
+        }
+        // 5. EXCLUIR ENCOMENDA (Seguro)
+        function abrirModalExcluir(id) {
+            encomendaParaExcluirId = id;
+            document.getElementById('senha-admin-excluir').value = '';
+            document.getElementById('erro-senha-admin').classList.add('hidden');
+            document.getElementById('modal-excluir').classList.remove('hidden');
+        }
+
+        function fecharModalExcluir() {
+            document.getElementById('modal-excluir').classList.add('hidden');
+        }
+
+        async function confirmarExclusaoComSenha() {
+            const senha = document.getElementById('senha-admin-excluir').value;
+            const senhaHash = gerarHashSenha(senha); // Criptografa a senha digitada para comparação
+
+            try {
+                const response = await fetch(`${SUPABASE_URL}/rest/v1/vigilantes?nome=eq.Admin&senha_acesso=eq.${encodeURIComponent(senhaHash)}`, {
+                    method: 'GET',
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`,
+                        'Accept': 'application/json'
+                    }
+                });
+
+                const data = await response.json();
+
+                if (data && data.length > 0) {
+                    const { error } = await supabaseClient.from('encomendas').delete().eq('id', encomendaParaExcluirId);
+                    if (error) throw error;
+                    fecharModalExcluir();
+                    carregarEncomendas();
+                } else {
+                    document.getElementById('erro-senha-admin').classList.remove('hidden');
+                }
+            } catch (err) {
+                alert("Erro de autenticação!");
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            verificarLicencaCondominio();
+        });
+
+        async function verificarLicencaCondominio() {
+            const codigoLicencaLocal = localStorage.getItem('licenca_condominio');
+
+            if (!codigoLicencaLocal) {
+                bloquearSistema("Sistema não licenciado. Insira a chave de ativação do condomínio.");
+                return;
+            }
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('licencas_condominios')
+                    .select('*')
+                    .eq('codigo_licenca', codigoLicencaLocal)
+                    .eq('ativo', true)
+                    .single();
+
+                if (error || !data) {
+                    bloquearSistema("Licença inválida, desativada ou expirada. Contate o suporte.");
+                } else {
+                    console.log(`Condomínio autorizado: ${data.nome_condominio}`);
+                }
+            } catch (err) {
+                console.error("Erro ao validar licença:", err);
+            }
+        }
+
+        function bloquearSistema(mensagem) {
+            document.body.innerHTML = `
+                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: sans-serif; background-color: #f3f4f6;">
+                    <div style="background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); text-align: center; max-width: 400px; width: 90%;">
+                        <h2 style="color: #ef4444; margin-bottom: 10px; font-size: 22px;">🔒 Acesso Restrito</h2>
+                        <p style="color: #4b5563; font-size: 14px; margin-bottom: 20px; line-height: 1.5;">${mensagem}</p>
+                        <input type="password" id="input-licenca" placeholder="Digite a Chave de Licença" style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 16px;">
+                        <button onclick="ativarLicenca()" style="width: 100%; padding: 11px; background-color: #1f2937; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px;">Ativar Sistema</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        async function ativarLicenca() {
+            const chaveDigitada = document.getElementById('input-licenca').value.trim();
+            if (!chaveDigitada) {
+                alert("Por favor, digite a chave!");
+                return;
+            }
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('licencas_condominios')
+                    .select('*')
+                    .eq('codigo_licenca', chaveDigitada)
+                    .eq('ativo', true)
+                    .maybeSingle();
+
+                if (error) {
+                    console.error("Erro na consulta:", error);
+                    alert("Erro de conexão com o banco.");
+                    return;
+                }
+
+                if (!data) {
+                    alert("Chave inválida ou inativa!");
+                } else {
+                    localStorage.setItem('licenca_condominio', data.codigo_licenca);
+                    alert(`Licença ativada com sucesso para: ${data.nome_condominio}`);
+                    location.reload();
+                }
+            } catch (err) {
+                console.error("Erro crítico:", err);
+            }
+        }
+        // Abrir/Fechar Modal de Morador
+        function abrirModalAcessoMorador() {
+            document.getElementById('modal-acesso-morador').classList.remove('hidden');
+        }
+
+        function fecharModalAcessoMorador() {
+            document.getElementById('modal-acesso-morador').classList.add('hidden');
+        }
+
+        // Alternar Abas
+        function alternarAbaMorador(tipo) {
+            const loginDiv = document.getElementById('form-login-morador');
+            const cadDiv = document.getElementById('form-cadastro-morador');
+            const btnLogin = document.getElementById('aba-login-btn');
+            const btnCad = document.getElementById('aba-cadastro-btn');
+
+            if (tipo === 'login') {
+                loginDiv.classList.remove('hidden');
+                cadDiv.classList.add('hidden');
+                btnLogin.className = "flex-1 pb-2 font-bold text-teal-600 border-b-2 border-teal-600";
+                btnCad.className = "flex-1 pb-2 font-semibold text-gray-400";
+            } else {
+                loginDiv.classList.add('hidden');
+                cadDiv.classList.remove('hidden');
+                btnCad.className = "flex-1 pb-2 font-bold text-teal-600 border-b-2 border-teal-600";
+                btnLogin.className = "flex-1 pb-2 font-semibold text-gray-400";
+            }
+        }
+
+        // Cadastrar Morador na tabela correta do Supabase
+
+        async function fazerCadastroMorador() {
+            try {
+                // Seleciona especificamente os inputs que estão dentro do formulário de criação de conta
+                // Vamos buscar todos os inputs visíveis na tela de cadastro
+                const inputsVisiveis = Array.from(document.querySelectorAll('input')).filter(input => {
+                    return input.offsetParent !== null; // Garante que pega apenas os inputs visíveis na tela atual
+                });
+
+                // Caso os inputs visíveis venham em outra quantidade, pegamos os últimos 4 da tela (que correspondem ao modal aberto)
+                const campos = inputsVisiveis.length >= 4 ? inputsVisiveis.slice(-4) : inputsVisiveis;
+
+                const nomeTrim = String(campos[0]?.value || document.querySelector('#Criar Conta input, [placeholder*="Nome"], input')?.value || '').trim();
+                const blocoTrim = String(campos[1]?.value || '').trim();
+                const apTrim = String(campos[2]?.value || '').trim();
+                const senhaTrim = String(campos[3]?.value || '').trim();
+
+                console.log("Valores lidos - Nome:", nomeTrim, "| Bloco:", blocoTrim, "| Ap:", apTrim, "| Senha:", senhaTrim ? 'Preenchida' : 'Vazia');
+
+                if (!apTrim || !blocoTrim || !nomeTrim) {
+                    alert("Por favor, preencha todos os campos do cadastro.");
+                    return;
+                }
+
+                // 1. Verifica na tabela 'Cadastromoradores' se já existe esse 'ap' e 'bloco'
+                const { data: moradoresExistentes, error: erroBusca } = await supabaseClient
+                    .from('Cadastromoradores')
+                    .select('*')
+                    .eq('ap', apTrim)
+                    .eq('bloco', blocoTrim);
+
+                if (erroBusca) {
+                    console.error("Erro ao verificar duplicidade:", erroBusca);
+                    alert("Erro ao validar o cadastro.");
+                    return;
+                }
+
+                // Se já existir cadastrado, bloqueia e avisa na tela imediatamente
+                if (moradoresExistentes && moradoresExistentes.length > 0) {
+                    alert(`Atenção: Já existe um morador cadastrado para o Apartamento ${apTrim}, Bloco ${blocoTrim}!`);
+                    return;
+                }
+
+                // 2. Se não existir, insere na tabela 'Cadastromoradores'
+                const { error } = await supabaseClient
+                    .from('Cadastromoradores')
+                    .insert([
+                        {
+                            nome: nomeTrim,
+                            bloco: blocoTrim,
+                            ap: apTrim,
+                            senha: senhaTrim
+                        }
+                    ]);
+
+                if (error) {
+                    console.error("Erro ao cadastrar morador:", error);
+                    alert("Erro ao realizar o cadastro.");
+                    return;
+                }
+
+                alert("Cadastro realizado com sucesso! Faça seu login.");
+
+            } catch (e) {
+                console.error("Erro geral no cadastro:", e);
+            }
+        }
+
+        async function fazerLoginMorador() {
+            try {
+                // Pega os inputs especificamente dentro do formulário de login do morador
+                const formLogin = document.getElementById('form-login-morador');
+
+                let inputAp, inputSenha;
+
+                if (formLogin) {
+                    inputAp = formLogin.querySelector('input[type="text"]');
+                    inputSenha = formLogin.querySelector('input[type="password"]');
+                } else {
+                    inputAp = document.querySelector('#Entrar input[type="text"], input[type="text"]');
+                    inputSenha = document.querySelector('#Entrar input[type="password"], input[type="password"]');
+                }
+
+                const textoEntrada = String(inputAp?.value || '').trim();
+                const senhaTrim = String(inputSenha?.value || '').trim();
+
+                console.log("Valores lidos com sucesso -> Entrada:", textoEntrada, "| Senha:", senhaTrim ? 'Preenchida' : 'Vazia');
+
+                if (!textoEntrada || !senhaTrim) {
+                    alert("Por favor, preencha o Apartamento/Bloco e a Senha.");
+                    return;
+                }
+
+                // Separa o número do apartamento e a letra do bloco pelo espaço (Ex: "1111 A")
+                const partes = textoEntrada.split(/\s+/);
+                const apBusca = partes[0] || '';
+                const blocoBusca = (partes[1] || '').toUpperCase();
+
+                console.log(`Buscando no Supabase -> AP: '${apBusca}' | Bloco: '${blocoBusca}'`);
+
+                if (!apBusca || !blocoBusca) {
+                    alert("Por favor, digite o número do AP e a letra do Bloco separados por espaço (Ex: 1111 A).");
+                    return;
+                }
+
+                // Consulta na tabela correta 'Cadastromoradores'
+                const { data: moradores, error } = await supabaseClient
+                    .from('Cadastromoradores')
+                    .select('*')
+                    .eq('ap', apBusca)
+                    .ilike('bloco', blocoBusca)
+                    .eq('senha', senhaTrim);
+
+                if (error) {
+                    console.error("Erro no Supabase:", error);
+                    alert("Erro ao validar o acesso.");
+                    return;
+                }
+
+                if (!moradores || moradores.length === 0) {
+                    alert("Apartamento, Bloco ou Senha incorretos.");
+                    return;
+                }
+
+                const morador = moradores[0];
+                console.log("Login autorizado para:", morador);
+
+                // Abre o painel de encomendas do morador correto
+                carregarEncomendasMoradorNaTela(morador.ap, morador.bloco);
+
+            } catch (e) {
+                console.error("Erro geral no login:", e);
+                alert("Erro ao realizar login.");
+            }
+        }
+
+        // Função para buscar e exibir as encomendas do morador logado (sem botões de Baixa/Excluir)
+
+        async function carregarEncomendasMoradorNaTela(ap, bloco) {
+            try {
+                // 1. Busca as encomendas
+                const { data: encomendas, error } = await supabaseClient
+                    .from('encomendas')
+                    .select('*')
+                    .order('id', { ascending: false });
+
+                if (error) {
+                    console.error("Erro ao buscar encomendas:", error);
+                    alert("Erro ao carregar as encomendas.");
+                    return;
+                }
+
+                // 2. Busca os moradores para cruzar os dados
+                const { data: moradores } = await supabaseClient
+                    .from('moradores')
+                    .select('*');
+
+                const moradoresMap = {};
+                if (moradores) {
+                    moradores.forEach(m => {
+                        moradoresMap[m.id] = m;
+                    });
+                }
+
+                // 3. Busca os vigilantes para exibir o nome correto de quem recebeu
+                const { data: vigilantes } = await supabaseClient
+                    .from('vigilantes')
+                    .select('*');
+
+                const vigilantesMap = {};
+                if (vigilantes) {
+                    vigilantes.forEach(v => {
+                        vigilantesMap[v.id] = v;
+                    });
+                }
+
+                // Filtra as encomendas que pertencem ao apartamento e bloco informados
+                const encomendasDoMorador = encomendas.filter(enc => {
+                    const morador = moradoresMap[enc.morador_id];
+                    if (!morador) return false;
+
+                    const valAp = String(morador.apartamento || '').trim();
+                    const valBloco = String(morador.bloco || '').trim();
+
+                    const apBusca = String(ap).trim();
+                    const blocoBusca = String(bloco || '').trim();
+
+                    const mesmoAp = valAp.toLowerCase() === apBusca.toLowerCase();
+                    const mesmoBloco = !blocoBusca || valBloco.toLowerCase() === blocoBusca.toLowerCase();
+                    const estaPendente = String(enc.status || 'pendente').toLowerCase() === 'pendente';
+
+                    return mesmoAp && mesmoBloco && estaPendente;
+                });
+
+                const listaParaExibir = encomendasDoMorador;
+
+                document.body.innerHTML = `
+            <div class="min-h-screen bg-gray-100 p-6 flex flex-col items-center">
+                <div class="w-full max-w-5xl">
+                    <div class="flex justify-between items-center mb-4">
+                        <span class="text-sm font-semibold text-gray-700">Apartamento: <strong>${ap}</strong> ${bloco ? '| Bloco: <strong>' + bloco + '</strong>' : ''}</span>
+                        <button onclick="window.location.reload()" class="px-4 py-2 bg-red-500 text-white rounded-lg text-sm font-semibold hover:bg-red-600 transition">Sair / Voltar</button>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-lg shadow-md">
+                        <div class="border-b pb-4 mb-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <h2 class="text-xl font-bold text-gray-800 flex items-center">
+                                <span>⏳ Aguardando Retirada (Pelo Morador)</span>
+                                <span id="contador-pendentes" class="bg-yellow-500 text-white text-sm px-2.5 py-0.5 rounded-full ml-2">${listaParaExibir.length}</span>
+                            </h2>
+                            <div class="relative w-full md:w-64">
+                                <input type="text" id="busca-encomenda" placeholder="🔍 Consultar Encomenda Recebidas..."
+                                    class="w-full px-3 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-gray-100 text-gray-700 text-xs uppercase">
+                                        <th class="p-3">(Ap/Bloco)</th>
+                                        <th class="p-3">Morador</th>
+                                        <th class="p-3">Tipo / Descrição</th>
+                                        <th class="p-3">Recebido por / Data</th>
+                                        <th class="p-3 text-center">Código</th>
+                                        <th class="p-3 text-right">Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="lista-pendentes" class="text-sm">
+                                    ${listaParaExibir.length === 0 ? `
+                                        <tr>
+                                            <td colspan="6" class="text-center p-6 text-gray-500 italic">Nenhuma encomenda pendente para o seu apartamento.</td>
+                                        </tr>
+                                    ` : listaParaExibir.map(enc => {
+                    const morador = moradoresMap[enc.morador_id] || {};
+                    const vigilante = vigilantesMap[enc.vigilante_recebeu_id] || {};
+
+                    let dataFormatada = '';
+                    if (enc.data_recebimento) {
+                        const d = new Date(enc.data_recebimento);
+                        dataFormatada = d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                    }
+
+                    const nomeVigilante = vigilante.nome || vigilante.nome_completo || 'Portaria';
+
+                    return `
+                                            <tr class="border-b hover:bg-gray-50">
+                                                <td class="p-3 font-semibold text-teal-700">Ap ${morador.apartamento || ap} Bloco ${morador.bloco || bloco || ''}</td>
+                                                <td class="p-3">${morador.nome || 'Morador'}</td>
+                                                <td class="p-3">${enc.descricao || 'Caixa'}</td>
+                                                <td class="p-3">${nomeVigilante} - ${dataFormatada}</td>
+                                                <td class="p-3 text-center font-bold text-gray-900">${enc.codigo_retirada || 'Pendente'}</td>
+                                                <td class="p-3 text-right text-gray-400 text-xs italic">Apenas Consulta</td>
+                                            </tr>
+                                        `;
+                }).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+
+            } catch (e) {
+                console.error("Erro geral ao exibir painel do morador:", e);
+            }
+        }
+    </script>
+    <script src="gerrenciarusuario1.js"></script>
+</body>
+
+</html>
